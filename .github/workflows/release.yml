@@ -1,0 +1,84 @@
+name: Build and Release Fonts
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: uv sync --no-dev
+
+      - name: Download latest upstream fonts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo lxgw/LxgwNeoXiHei --pattern "LXGWNeoXiHeiPlus.ttf" --clobber
+          gh release download --repo lxgw/LxgwXiHei --pattern "LXGWXiHeiMN.ttf" --clobber
+          Invoke-WebRequest -Uri "https://moji.or.jp/wp-content/ipafont/IPAexfont/IPAexfont00401.zip" -OutFile "IPAexfont00401.zip"
+          Expand-Archive -Path "IPAexfont00401.zip" -DestinationPath "_ipaex_tmp" -Force
+          $ipa = Get-ChildItem -Path "_ipaex_tmp" -Filter "ipaexg.ttf" -Recurse | Select-Object -First 1
+          if (-not $ipa) { throw "ipaexg.ttf not found in IPAexfont00401.zip" }
+          Copy-Item -Path $ipa.FullName -Destination "ipaexg.ttf" -Force
+          Remove-Item -Recurse -Force "_ipaex_tmp", "IPAexfont00401.zip"
+
+      - name: Download ttfautohint 1.8.4
+        shell: pwsh
+        run: |
+          $urls = @(
+            "https://download.savannah.gnu.org/releases/freetype/ttfautohint-1.8.4-win32.7z",
+            "https://sourceforge.net/projects/freetype/files/ttfautohint/1.8.4/ttfautohint-1.8.4-win32.7z/download"
+          )
+          $downloaded = $false
+          foreach ($u in $urls) {
+            try {
+              Invoke-WebRequest -Uri $u -OutFile "ttfautohint.7z" -UserAgent "Mozilla/5.0"
+              if ((Get-Item "ttfautohint.7z").Length -gt 100000) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "Failed to download from $u : $_"
+            }
+          }
+          if (-not $downloaded) { throw "Could not download ttfautohint-1.8.4-win32.7z" }
+          7z e ttfautohint.7z "ttfautohint.exe" -y | Out-Null
+          if (-not (Test-Path "ttfautohint.exe")) { throw "ttfautohint.exe missing after extraction" }
+          Remove-Item -Force "ttfautohint.7z"
+
+      - name: Build, verify, and package all 6 release archives
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}".Trim().TrimStart('v', 'V')
+          if ($ver -notmatch '^\d+(\.\d+)+$') {
+            throw "Invalid version format '$ver'. Expected numeric dot-separated version like 1.0.0."
+          }
+          "CLEAN_VERSION=$ver" >> $env:GITHUB_ENV
+          uv run --no-sync python build_sins_fonts.py --version "$ver" --package
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = $env:CLEAN_VERSION
+          $zips = Get-ChildItem "dist/packages/*.zip" | ForEach-Object { $_.FullName }
+          gh release create "v$ver" @zips --title "Sins IPAex XiHei v$ver" --generate-notes

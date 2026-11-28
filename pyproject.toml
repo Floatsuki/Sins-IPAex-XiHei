@@ -1,0 +1,11 @@
+[project]
+name = "sins-ipaex-xihei"
+version = "1.0.0"
+description = "Unified SC/TC/JP Regular, SemiBold, and Bold variants of IPAexGothic & LXGW XiHei."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fonttools>=4.60.0",
+    "skia-pathops>=0.9.0",
+]

@@ -1,0 +1,11 @@
+.venv/
+dist/
+*.ttf
+*.zip
+*.7z
+ttfautohint*.exe
+bold_comparison.png
+convert_semibold.py
+test_bold_candidates.py
+__pycache__/
+*.pyc
